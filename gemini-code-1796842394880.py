@@ -19,6 +19,13 @@ API_ENDPOINTS = [
     "https://api.bdg88zf.com/api/webapi/GetNoaverageEmerdList"
 ]
 
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+    "Accept": "application/json, text/plain, */*",
+    "Origin": "https://www.hgnice9.com",
+    "Referer": "https://www.hgnice9.com/"
+}
+
 subscribers = {6977663726}
 tg_offset = 0
 last_predicted_period = None
@@ -40,7 +47,8 @@ def tg_request(method, payload):
     try:
         r = requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/{method}", json=payload, timeout=10)
         return r.json()
-    except Exception:
+    except Exception as e:
+        print(f"TG Error: {e}", flush=True)
         return {"ok": False}
 
 def broadcast_message(text, with_button=False):
@@ -56,6 +64,8 @@ def broadcast_message(text, with_button=False):
                 "inline_keyboard": [[{"text": "⚡ PLAY & BET NOW (SHUVO.SR.VIP) ⚡", "url": REG_LINK}]]
             }
         res = tg_request("sendMessage", payload)
+        if not res.get("ok"):
+            print(f"Failed to send to {chat_id}: {res}", flush=True)
         if res.get("error_code") == 403:
             subscribers.discard(chat_id)
 
@@ -126,6 +136,7 @@ def update_bet(is_win):
 def poll_telegram():
     global tg_offset
     tg_request("deleteWebhook", {"drop_pending_updates": False})
+    print("Telegram polling started...", flush=True)
     while True:
         res = tg_request("getUpdates", {"offset": tg_offset, "timeout": 10})
         if res.get("ok"):
@@ -136,9 +147,9 @@ def poll_telegram():
                     continue
                 chat_id = msg["chat"]["id"]
                 text = (msg.get("text") or "").strip().lower()
-                tg_request("deleteMessage", {"chat_id": chat_id, "message_id": msg["message_id"]})
                 if text.startswith("/start") or text == "start":
                     subscribers.add(chat_id)
+                    print(f"New subscriber added: {chat_id}", flush=True)
                     welcome = (
                         "👑 <b>WELCOME TO SHUVO.SR.VIP (24/7 CLOUD)</b> 👑\n"
                         "━━━━━━━━━━━━━━━━━━━━━━\n"
@@ -157,28 +168,32 @@ def poll_telegram():
 
 def fetch_history():
     try:
-        r = requests.get(f"{API_ENDPOINTS[0]}?ts={int(time.time()*1000)}", timeout=6).json()
-        items = r.get("data", {}).get("list", [])
+        r = requests.get(f"{API_ENDPOINTS[0]}?ts={int(time.time()*1000)}", headers=HEADERS, timeout=6)
+        data = r.json()
+        items = data.get("data", {}).get("list", [])
         if items:
             return items
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"API 1 Error: {e}", flush=True)
     try:
-        r = requests.post(API_ENDPOINTS[1], json={"pageSize": 20, "pageNo": 1, "typeId": 30, "language": 0, "random": "123456"}, timeout=6).json()
-        items = r.get("data", {}).get("list", [])
+        r = requests.post(API_ENDPOINTS[1], headers=HEADERS, json={"pageSize": 20, "pageNo": 1, "typeId": 30, "language": 0, "random": "123456"}, timeout=6)
+        data = r.json()
+        items = data.get("data", {}).get("list", [])
         if items:
             return items
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"API 2 Error: {e}", flush=True)
     return []
 
 def run_engine():
     global last_predicted_period, active_prediction, total_win, total_loss, total_jackpot, current_win_streak
+    print("Signal engine started...", flush=True)
     while True:
         try:
             history = fetch_history()
             if not history:
-                time.sleep(1.5)
+                print("Waiting for API data...", flush=True)
+                time.sleep(3)
                 continue
 
             if active_prediction and active_prediction["status"] == "WAIT":
@@ -226,6 +241,7 @@ def run_engine():
             next_issue = str(int(history[0]["issueNumber"]) + 1)
             if next_issue != last_predicted_period:
                 last_predicted_period = next_issue
+                print(f"Sending signal for period {next_issue}", flush=True)
                 chrono = [int(x["number"]) for x in reversed(history)]
                 recent = [int(x["number"]) for x in history[:20]]
                 sig_code, pat, conf = analyze_market(chrono)
@@ -255,8 +271,8 @@ def run_engine():
                     f"━━━━━━━━━━━━━━━━━━━━━━"
                 )
                 broadcast_message(sig_msg, True)
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"Engine Error: {e}", flush=True)
         time.sleep(1.5)
 
 if __name__ == "__main__":
